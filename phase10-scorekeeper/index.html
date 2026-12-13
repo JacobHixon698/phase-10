@@ -43,6 +43,8 @@
 #stats .stat:nth-child(3){background:#d0181e}
 #stats .stat:nth-child(4){background:var(--c-blue)}
 #stats .stat:nth-child(5){background:var(--c-black)}
+#stats .stat:nth-child(6){background:var(--cell);color:var(--label);border-color:var(--sep)}
+.stat .also{display:block;font-style:normal;font-size:.8125rem;font-weight:600;overflow-wrap:anywhere}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--label);font:400 1.0625rem/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
@@ -87,8 +89,7 @@ h2{font-size:1.25rem;margin:0 0 12px}
 @media (max-width:899px){.wide-only{display:none!important}}
 
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
-.stats:not(.two) .stat:last-child{grid-column:1/-1}
-@media (min-width:760px){.stats:not(.two){grid-template-columns:repeat(5,1fr)}.stats:not(.two) .stat:last-child{grid-column:auto}}
+@media (min-width:760px){.stats:not(.two){grid-template-columns:repeat(3,1fr)}}
 .dash{display:grid;grid-template-columns:minmax(0,1fr);gap:0 16px}
 @media (min-width:900px){.dash{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .race{list-style:none;margin:12px 0 0;padding:0}
@@ -156,6 +157,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .stack{display:grid;gap:8px}
 .legal{margin:24px auto 0;max-width:420px;text-align:center;font-size:.75rem;color:var(--label-2)}
+.entry .err{grid-column:1/-1;margin:0;font-weight:600}
 .msg{color:var(--red);font-size:.875rem;min-height:1.2em;margin:8px 0 0}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 136px);z-index:9;border-radius:16px;padding:6px 8px 6px 16px;display:flex;gap:8px;align-items:center;white-space:nowrap;border:.5px solid var(--sep)}
 @media (prefers-reduced-motion:reduce){*,*::after{transition:none!important}}
@@ -375,18 +377,28 @@ function render(){
 /* ---------- dashboard ---------- */
 function drawDash(list,low,n){
   const best=low[0].total, most=low.at(-1).total;
-  const who=group=>esc(group[0].name)+(group.length>1?` +${group.length-1}`:"");
-  const tile=(t,v,s)=>`<div class="stat"><small>${t}</small><b>${v}</b><span>${s}</span></div>`;
+  const who=group=>esc(group[0].name)+(group.length>1?`<em class="also">Also ${group.slice(1).map(p=>esc(p.name)).join(", ")}</em>`:"");
+  const tile=(t,v,s)=>{const [name,also=""]=v.toString().split(/(?=<em )/);return`<div class="stat"><small>${t}</small><b>${name}</b>${also}<span>${s}</span></div>`};
   const leaders=low.filter(p=>p.total===best);
   const behind=low.filter(p=>p.total>best);
   const chasers=behind.filter(p=>p.total===behind[0].total);
   const last=behind.filter(p=>p.total===most);
   const byPhase=[...list].sort((a,b)=>b.phases-a.phases||a.total-b.total);
+  // Skip whoever is out front: most phases, then lowest score.
+  function skipTile(){
+    const level=(a,b)=>a.phases===b.phases&&a.total===b.total;
+    if(byPhase.some(p=>p.done))return tile("Best to skip","Nobody","Game over");
+    const front=byPhase.filter(p=>level(p,byPhase[0]));
+    if(front.length===byPhase.length)return tile("Best to skip","Anyone","All tied");
+    const next=byPhase[front.length];
+    return tile("Best to skip",who(front),`Out front on phase ${front[0].phases+1}. If that’s you, skip ${esc(front.length>1?"another leader":next.name)}.`);
+  }
   $("#stats").innerHTML=!n?"":
     tile("Lowest score",who(leaders),`${best} points`)+
     tile("Closest chaser",chasers.length?who(chasers):"Nobody",chasers.length?`${chasers[0].total-best} points to go`:"All tied")+
     tile("Furthest behind",last.length?who(last):"Nobody",last.length?`${most-best} points to go`:"All tied")+
-    tile("Phase leader",esc(byPhase[0].name),`${byPhase[0].phases} of 10 phases cleared`)+
+    tile("Phase leader",who(byPhase.filter(p=>p.phases===byPhase[0].phases)),`${byPhase[0].phases} of 10 phases cleared`)+
+    skipTile()+
     tile("Rounds played",n,"Hands scored");
 
   $("#raceCard").hidden=!n;
@@ -398,9 +410,10 @@ function drawDash(list,low,n){
   let worst={v:-1};
   game.rounds.forEach((r,k)=>r.scores.forEach((v,i)=>{if(v>worst.v)worst={v,i,k}}));
   const outs=[...list].sort((a,b)=>b.outs-a.outs);
+  const rough=game.players.map((name,i)=>({name,i})).filter(p=>game.rounds.some(r=>r.scores[p.i]===worst.v)).sort((a,b)=>(b.i===worst.i)-(a.i===worst.i));
   $("#extras").innerHTML=!n?"":
     tile("Went out most",outs[0].outs?who(outs.filter(p=>p.outs===outs[0].outs)):"Nobody",`${outs[0].outs} hand${outs[0].outs===1?"":"s"}`)+
-    tile("Roughest hand",esc(game.players[worst.i]),`${worst.v} points in round ${worst.k+1}`);
+    tile("Roughest hand",who(rough),`${worst.v} points in round ${worst.k+1}`);
 }
 
 /* ---------- chart ---------- */
@@ -457,6 +470,7 @@ function openRound(k=null){
     <label class="who" for="s${p.i}"><span class="dot" style="--c:var(--p${p.i})"></span><span>${esc(p.name)}</span></label>
     <input class="field" id="s${p.i}" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="pts" value="${r?r.scores[p.i]:""}">
     ${p.done?`<div class="check">All phases cleared</div>`:`<label class="check"><span>Cleared phase ${p.phases+1} <span class="sub">(${PHASES[p.phases]})</span></span><input type="checkbox" role="switch" id="c${p.i}" ${r&&r.cleared[p.i]?"checked":""}></label>`}
+    <p class="msg err" id="e${p.i}" role="alert" hidden></p>
   </div>`).join("");
   $("#roundMsg").textContent="";$("#delRound").hidden=k===null;
   $$("#entries input.field").forEach(syncPhase);
@@ -471,21 +485,26 @@ function syncPhase(f){
     if(!c.disabled){c.dataset.was=c.checked?"1":"";c.checked=true;c.disabled=true}
   }else if(c.disabled){c.disabled=false;c.checked=!!c.dataset.was}
 }
+// Flag a bad score under that player's box, not at the bottom of the sheet.
+function flag(f){
+  const i=+f.id.slice(1), v=f.value.trim(), bad=v!==""&&!okScore(v), e=$("#e"+i);
+  f.toggleAttribute("aria-invalid",bad);if(bad)f.setAttribute("aria-invalid","true");
+  e.textContent=bad?scoreError(i):"";e.hidden=!bad;
+  return bad;
+}
 $("#entries").addEventListener("input",e=>{
-  if(e.target.type==="checkbox")return;
-  e.target.removeAttribute("aria-invalid");$("#roundMsg").textContent="";syncPhase(e.target);
-});
-$("#entries").addEventListener("change",e=>{
   const f=e.target;if(f.type==="checkbox")return;
-  const v=f.value.trim();
-  if(v&&!okScore(v)){f.setAttribute("aria-invalid","true");$("#roundMsg").textContent=scoreError(+f.id.slice(1))}
+  $("#roundMsg").textContent="";syncPhase(f);
+  // one digit may still be on its way to a valid number
+  if(f.value.trim().length>1)flag(f);else{f.removeAttribute("aria-invalid");$("#e"+f.id.slice(1)).hidden=true}
 });
+$("#entries").addEventListener("focusout",e=>{if(e.target.type!=="checkbox"&&e.target.id[0]==="s")flag(e.target)});
 const scoreError=i=>`${game.players[i]}’s score needs to be 0 (went out) or 5 to ${MAX_SCORE}, in steps of 5.`;
 $("#roundForm").onsubmit=e=>{
   e.preventDefault();
   const raw=game.players.map((_,i)=>$("#s"+i).value.trim());
   const bad=raw.findIndex(v=>!okScore(v));
-  if(bad>-1){$("#roundMsg").textContent=scoreError(bad);$("#s"+bad).setAttribute("aria-invalid","true");$("#s"+bad).focus();return}
+  if(bad>-1){game.players.forEach((_,i)=>flag($("#s"+i)));$("#roundMsg").textContent=raw[bad]===""?`Enter a score for ${game.players[bad]}.`:scoreError(bad);$("#s"+bad).focus();return}
   const before=stats(editing??game.rounds.length);
   const r={scores:raw.map(Number),cleared:game.players.map((_,i)=>$("#c"+i)?$("#c"+i).checked:!!(editing!==null&&game.rounds[editing].cleared[i])&&!before[i].done)};
   if(editing===null)game.rounds.push(r);else game.rounds[editing]=r;
